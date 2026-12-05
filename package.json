@@ -1,0 +1,12 @@
+{
+  "name": "aseprite-free-transform",
+  "displayName": "Free Transform",
+  "description": "Choose Native or four-corner Free Transform from the Edit menu.",
+  "version": "0.1.0",
+  "author": { "name": "gynura" },
+  "publisher": "gynura",
+  "categories": ["Scripts"],
+  "contributes": {
+    "scripts": [{ "path": "./free-transform.lua" }]
+  }
+}
