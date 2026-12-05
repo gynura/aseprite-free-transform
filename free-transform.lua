@@ -282,7 +282,7 @@ function init(plugin)
   plugin:newCommand{
     id = "AsepriteFreeTransform",
     title = "Free Transform...",
-    group = "view_canvas_helpers",
+    group = "edit_transform",
     onclick = freeTransform,
     onenabled = function() return app.cel ~= nil end,
   }

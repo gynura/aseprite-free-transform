@@ -24,7 +24,7 @@ Requires Aseprite 1.3.15 or later.
 ## Use
 
 1. Select an editable, transparent image cel.
-2. Choose **View → Free Transform…**.
+2. Choose **Edit → Free Transform…**.
 3. Drag a corner to reshape the image, drag inside to move it, or hold **Shift** while dragging to rotate. Scroll to zoom. The blue outline marks the sprite canvas.
 4. Click **Apply** to commit the transform as one undoable edit, **Reset** to restore the starting geometry and view, or **Cancel** to discard the preview.
 
