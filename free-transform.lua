@@ -1,6 +1,5 @@
 local WIDTH, HEIGHT = 400, 280
 local MAX_PIXELS, MAX_SIDE = 16000000, 8192
-local listener
 
 local function bounds(corners)
   local left, top = math.huge, math.huge
@@ -280,37 +279,11 @@ function init(plugin)
     return
   end
 
-  local group = "aseprite_free_transform_mode"
-  plugin:newMenuGroup{ id = group, title = "Transform Mode", group = "edit_transform" }
-  for _, mode in ipairs{ "Native", "Free" } do
-    plugin:newCommand{
-      id = "AsepriteFreeTransformMode" .. mode,
-      title = mode,
-      group = group,
-      onclick = function() plugin.preferences.mode = mode end,
-      onchecked = function() return (plugin.preferences.mode or "Native") == mode end,
-    }
-  end
-
   plugin:newCommand{
     id = "AsepriteFreeTransform",
     title = "Free Transform...",
-    group = "edit_transform",
+    group = "view_canvas_helpers",
     onclick = freeTransform,
     onenabled = function() return app.cel ~= nil end,
   }
-
-  listener = app.events:on("beforecommand", function(event)
-    if event.name == "MaskContent" and plugin.preferences.mode == "Free" then
-      event.stopPropagation()
-      freeTransform()
-    end
-  end)
-end
-
-function exit()
-  if listener then
-    app.events:off(listener)
-    listener = nil
-  end
 end
