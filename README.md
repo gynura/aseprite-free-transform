@@ -1,6 +1,18 @@
-# Aseprite Free Transform
+<p align="center">
+  <img src="assets/logo.png" width="144" height="144" alt="Free Transform pixel-art icon with four corner handles">
+</p>
 
-An Aseprite extension for moving, rotating, scaling, skewing, and adding perspective to a pixel cel with four independent corner handles.
+<h1 align="center">Aseprite Free Transform</h1>
+
+<p align="center">Move, rotate, scale, and warp pixel art with four independent corner handles.</p>
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/gynura/aseprite-free-transform/main/aseprite-free-transform.aseprite-extension"><strong>Download Free Transform</strong></a>
+  ·
+  <a href="#install">Installation</a>
+  ·
+  <a href="#set-a-keyboard-shortcut">Keyboard shortcut</a>
+</p>
 
 ## Install
 
