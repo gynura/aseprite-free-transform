@@ -7,7 +7,7 @@
 <p align="center">Move, rotate, scale, and warp pixel art with four independent corner handles.</p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/gynura/aseprite-free-transform/main/aseprite-free-transform.aseprite-extension"><strong>Download Free Transform</strong></a>
+  <a href="https://raw.githubusercontent.com/gynura/aseprite-free-transform/main/free-transform.aseprite-extension"><strong>Download Free Transform</strong></a>
   ·
   <a href="#install">Installation</a>
   ·
@@ -18,7 +18,7 @@
 
 Requires Aseprite 1.3.15 or later.
 
-1. Download [Free Transform for Aseprite](https://raw.githubusercontent.com/gynura/aseprite-free-transform/main/aseprite-free-transform.aseprite-extension).
+1. Download [Free Transform for Aseprite](https://raw.githubusercontent.com/gynura/aseprite-free-transform/main/free-transform.aseprite-extension).
 2. In Aseprite, open **Preferences → Extensions → Add Extension** and choose the downloaded file. Enable **Free Transform** if prompted.
 
 ## Use
@@ -39,5 +39,5 @@ Open **Edit → Keyboard Shortcuts**, search for **Free Transform**, and assign 
 From the repository root, run:
 
 ```sh
-zip -j aseprite-free-transform.aseprite-extension package.json free-transform.lua
+zip -j free-transform.aseprite-extension package.json free-transform.lua
 ```
