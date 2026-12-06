@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" width="144" height="144" alt="Free Transform pixel-art icon with four corner handles">
+  <img src="assets/logo.png" alt="Free Transform pixel-art icon with four corner handles">
 </p>
 
 <h1 align="center">Aseprite Free Transform</h1>
