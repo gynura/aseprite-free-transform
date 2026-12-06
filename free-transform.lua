@@ -50,18 +50,55 @@ local function inverseProjection(corners)
   end
 end
 
-local function warp(source, corners)
+local function pixelSampler(source, project, smooth)
+  local width, height = source.width, source.height
+  local function at(x, y)
+    local u, v = project(x, y)
+    if u then return source:getPixel(math.floor(u * width), math.floor(v * height)) end
+  end
+  if not smooth then
+    return function(x, y) return at(x + 0.5, y + 0.5) end
+  end
+
+  -- Average subpixel coverage in premultiplied color so transparent edges
+  -- soften without picking up dark fringes from transparent pixels.
+  local color = app.pixelColor
+  local gray = source.colorMode == ColorMode.GRAY
+  local alphaOf = gray and color.grayaA or color.rgbaA
+  local redOf = gray and color.grayaV or color.rgbaR
+  return function(x, y)
+    local alpha, red, green, blue = 0, 0, 0, 0
+    for row = 0, 3 do
+      for column = 0, 3 do
+        local pixel = at(x + (column + 0.5) / 4, y + (row + 0.5) / 4)
+        if pixel then
+          local a = alphaOf(pixel)
+          alpha = alpha + a
+          red = red + redOf(pixel) * a
+          if not gray then
+            green = green + color.rgbaG(pixel) * a
+            blue = blue + color.rgbaB(pixel) * a
+          end
+        end
+      end
+    end
+    if alpha == 0 then return end
+    local a = math.floor(alpha / 16 + 0.5)
+    local r = math.floor(red / alpha + 0.5)
+    if gray then return color.graya(r, a) end
+    return color.rgba(r, math.floor(green / alpha + 0.5), math.floor(blue / alpha + 0.5), a)
+  end
+end
+
+local function warp(source, corners, sample)
   local left, top, width, height = bounds(corners)
   local spec = source.spec
   spec.width, spec.height = width, height
   local result = Image(spec)
   result:clear()
-  local project = inverseProjection(corners)
   for pixel in result:pixels() do
-    local u, v = project(left + pixel.x + 0.5, top + pixel.y + 0.5)
-    if u then
-      pixel(source:getPixel(math.floor(u * source.width), math.floor(v * source.height)))
-    end
+    local value = sample(left + pixel.x, top + pixel.y)
+    if value then pixel(value) end
   end
   return result, Point(left, top)
 end
@@ -103,6 +140,9 @@ local function showTransform(sprite, cel)
   local originX = WIDTH / 2 - (x + source.width / 2) * scale
   local originY = HEIGHT / 2 - (y + source.height / 2) * scale
   local drag
+  local rotated = false
+  local canSmooth = source.colorMode ~= ColorMode.INDEXED
+  local smoothRotation = canSmooth
   local dialog = Dialog{ title = "Free Transform", resizeable = false }
 
   local function paint(event)
@@ -122,13 +162,23 @@ local function showTransform(sprite, cel)
     local endY = math.min(HEIGHT, math.ceil((top + height) * scale + originY))
     if endX > startX and endY > startY then
       local preview = Image(endX - startX, endY - startY, ColorMode.RGB)
+      local sample = pixelSampler(source, project, smoothRotation and rotated)
+      local rows = {}
       for pixel in preview:pixels() do
-        local destX = math.floor((startX + pixel.x + 0.5 - originX) / scale) + 0.5
-        local destY = math.floor((startY + pixel.y + 0.5 - originY) / scale) + 0.5
-        local u, v = project(destX, destY)
-        if u then
-          pixel(toRgb(source:getPixel(math.floor(u * source.width), math.floor(v * source.height))))
+        local destX = math.floor((startX + pixel.x + 0.5 - originX) / scale)
+        local destY = math.floor((startY + pixel.y + 0.5 - originY) / scale)
+        local row = rows[destY]
+        if not row then
+          row = {}
+          rows[destY] = row
         end
+        local value = row[destX]
+        if value == nil then
+          local sourcePixel = sample(destX, destY)
+          value = sourcePixel and toRgb(sourcePixel) or 0
+          row[destX] = value
+        end
+        pixel(value)
       end
       gc.opacity = math.floor(cel.opacity * cel.layer.opacity / 255)
       gc:drawImage(preview, startX, startY)
@@ -171,6 +221,7 @@ local function showTransform(sprite, cel)
     if hit or project(mouseX, mouseY) then
       drag = { x = mouseX, y = mouseY, corner = hit, start = corners }
       if event.shiftKey then
+        drag.wasRotated = rotated
         local cx, cy = 0, 0
         for _, point in ipairs(corners) do cx, cy = cx + point.x / 4, cy + point.y / 4 end
         drag.center = { x = cx, y = cy }
@@ -184,13 +235,30 @@ local function showTransform(sprite, cel)
     local mouseX, mouseY = (event.x - originX) / scale, (event.y - originY) / scale
     local dx, dy = mouseX - drag.x, mouseY - drag.y
     local nextCorners = {}
+    local nextRotated = rotated
     if drag.center then
       local cx, cy = drag.center.x, drag.center.y
       local angle = math.atan(mouseY - cy, mouseX - cx) - drag.angle
+      local turns = math.floor(angle / (math.pi / 2) + 0.5)
+      local snapped = math.abs(angle - turns * math.pi / 2) <= math.rad(3)
       local cosine, sine = math.cos(angle), math.sin(angle)
+      if snapped then
+        local quarter = turns % 4
+        cosine = ({ 1, 0, -1, 0 })[quarter + 1]
+        sine = ({ 0, 1, 0, -1 })[quarter + 1]
+      end
+      nextRotated = drag.wasRotated or not snapped
+      -- A quarter turn can put a mixed-parity rectangle on half pixels.
+      -- Round the position without changing its dimensions.
+      local align = snapped and turns % 2 ~= 0 and not drag.wasRotated
+      local a, b, _, d = table.unpack(drag.start)
+      align = align and (a.x == b.x or a.y == b.y) and (a.x == d.x or a.y == d.y)
       for i, point in ipairs(drag.start) do
         local px, py = point.x - cx, point.y - cy
-        nextCorners[i] = { x = cx + px * cosine - py * sine, y = cy + px * sine + py * cosine }
+        local x = cx + px * cosine - py * sine
+        local y = cy + px * sine + py * cosine
+        if align then x, y = math.floor(x + 0.5), math.floor(y + 0.5) end
+        nextCorners[i] = { x = x, y = y }
       end
     else
       for i, point in ipairs(drag.start) do
@@ -202,6 +270,7 @@ local function showTransform(sprite, cel)
       end
     end
     if validCorners(nextCorners) and not sameCorners(corners, nextCorners) then
+      rotated = nextRotated
       replaceCorners(nextCorners)
     end
   end
@@ -233,10 +302,18 @@ local function showTransform(sprite, cel)
     end,
     onwheel = zoom,
   }
+  if canSmooth then
+    dialog:check{ id = "smooth", text = "Smooth rotation", selected = true, onclick = function()
+      smoothRotation = dialog.data.smooth
+      dialog:repaint()
+    end }
+    dialog:newrow()
+  end
   dialog:button{ text = "Reset", onclick = function()
     scale = initialScale
     originX = WIDTH / 2 - (x + source.width / 2) * scale
     originY = HEIGHT / 2 - (y + source.height / 2) * scale
+    rotated = false
     replaceCorners(original)
   end }
   dialog:button{ id = "apply", text = "Apply", enabled = false, onclick = function()
@@ -247,7 +324,7 @@ local function showTransform(sprite, cel)
   dialog:show{ wait = true }
 
   if accepted then
-    local result, newPosition = warp(source, corners)
+    local result, newPosition = warp(source, corners, pixelSampler(source, project, smoothRotation and rotated))
     app.transaction("Free Transform", function()
       cel.image = result
       cel.position = newPosition
