@@ -50,21 +50,51 @@ local function inverseProjection(corners)
   end
 end
 
-local function pixelSampler(source, project, smooth)
+local function pixelSampler(source, project, rotated, smooth)
   local width, height = source.width, source.height
   local function at(x, y)
     local u, v = project(x, y)
     if u then return source:getPixel(math.floor(u * width), math.floor(v * height)) end
   end
-  if not smooth then
+  if not rotated then
     return function(x, y) return at(x + 0.5, y + 0.5) end
   end
 
-  -- Average subpixel coverage in premultiplied color so transparent edges
-  -- soften without picking up dark fringes from transparent pixels.
   local color = app.pixelColor
   local gray = source.colorMode == ColorMode.GRAY
   local alphaOf = gray and color.grayaA or color.rgbaA
+  if not smooth then
+    local indexed = source.colorMode == ColorMode.INDEXED
+    local transparent = source.spec.transparentColor
+    local function visible(pixel)
+      if pixel == nil then return false end
+      if indexed then return pixel ~= transparent end
+      return alphaOf(pixel) > 0
+    end
+    local votes = {}
+    return function(x, y)
+      local center = at(x + 0.5, y + 0.5)
+      local total, best, bestCount = 0, nil, 0
+      -- Use coverage to pick one source pixel value without blending colors.
+      for row = 0, 3 do
+        for column = 0, 3 do
+          local pixel = at(x + (column + 0.5) / 4, y + (row + 0.5) / 4)
+          if visible(pixel) then
+            total = total + 1
+            local count = (votes[pixel] or 0) + 1
+            votes[pixel] = count
+            if count > bestCount or (count == bestCount and pixel == center) then
+              best, bestCount = pixel, count
+            end
+          end
+        end
+      end
+      for pixel in pairs(votes) do votes[pixel] = nil end
+      if total >= 6 then return best end
+    end
+  end
+
+  -- Average premultiplied colors to avoid dark fringes at transparent edges.
   local redOf = gray and color.grayaV or color.rgbaR
   return function(x, y)
     local alpha, red, green, blue = 0, 0, 0, 0
@@ -142,7 +172,7 @@ local function showTransform(sprite, cel)
   local drag
   local rotated = false
   local canSmooth = source.colorMode ~= ColorMode.INDEXED
-  local smoothRotation = canSmooth
+  local smoothRotation = false
   local dialog = Dialog{ title = "Free Transform", resizeable = false }
 
   local function paint(event)
@@ -162,7 +192,7 @@ local function showTransform(sprite, cel)
     local endY = math.min(HEIGHT, math.ceil((top + height) * scale + originY))
     if endX > startX and endY > startY then
       local preview = Image(endX - startX, endY - startY, ColorMode.RGB)
-      local sample = pixelSampler(source, project, smoothRotation and rotated)
+      local sample = pixelSampler(source, project, rotated, smoothRotation)
       local rows = {}
       for pixel in preview:pixels() do
         local destX = math.floor((startX + pixel.x + 0.5 - originX) / scale)
@@ -303,7 +333,7 @@ local function showTransform(sprite, cel)
     onwheel = zoom,
   }
   if canSmooth then
-    dialog:check{ id = "smooth", text = "Smooth rotation", selected = true, onclick = function()
+    dialog:check{ id = "smooth", text = "Smooth rotation", selected = false, onclick = function()
       smoothRotation = dialog.data.smooth
       dialog:repaint()
     end }
@@ -324,7 +354,7 @@ local function showTransform(sprite, cel)
   dialog:show{ wait = true }
 
   if accepted then
-    local result, newPosition = warp(source, corners, pixelSampler(source, project, smoothRotation and rotated))
+    local result, newPosition = warp(source, corners, pixelSampler(source, project, rotated, smoothRotation))
     app.transaction("Free Transform", function()
       cel.image = result
       cel.position = newPosition

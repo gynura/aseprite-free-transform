@@ -2,7 +2,7 @@
   "name": "aseprite-free-transform",
   "displayName": "Free Transform",
   "description": "Open four-corner Free Transform from the Edit menu or a custom shortcut.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": { "name": "gynura" },
   "publisher": "gynura",
   "categories": ["Scripts"],

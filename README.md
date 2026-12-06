@@ -32,7 +32,7 @@ Free Transform affects the entire active cel on the current frame and ignores th
 
 ## Rotate pixel art
 
-Hold **Shift** and drag to rotate. The angle snaps near quarter turns. For RGB and grayscale cels, **Smooth rotation** blends edge coverage at other angles to reduce jagged pixels and gaps. Turn it off for hard edges and original colors. Indexed cels use nearest-neighbor sampling to preserve their palette indices.
+Hold **Shift** and drag to rotate. The angle snaps near quarter turns. By default, rotation uses pixel coverage to choose colors and opacity values from the original cel, so edges stay hard and indexed cels retain their palette indices. Enable **Smooth rotation** on an RGB or grayscale cel if you want blended edges.
 
 ## Set a keyboard shortcut
 
