@@ -1,15 +1,27 @@
 local WIDTH, HEIGHT = 400, 280
 local MAX_PIXELS, MAX_SIDE = 16000000, 8192
+local OUTPUT_OPTIONS = { "Current cel (1x)", "New sprite (2x)", "New sprite (4x)", "New sprite (8x)" }
+local OUTPUT_SCALES = {
+  [OUTPUT_OPTIONS[1]] = 1,
+  [OUTPUT_OPTIONS[2]] = 2,
+  [OUTPUT_OPTIONS[3]] = 4,
+  [OUTPUT_OPTIONS[4]] = 8,
+}
 
-local function bounds(corners)
+local function bounds(corners, resolution)
   local left, top = math.huge, math.huge
   local right, bottom = -math.huge, -math.huge
   for _, point in ipairs(corners) do
     left, top = math.min(left, point.x), math.min(top, point.y)
     right, bottom = math.max(right, point.x), math.max(bottom, point.y)
   end
-  left, top = math.floor(left), math.floor(top)
-  return left, top, math.ceil(right) - left, math.ceil(bottom) - top
+  resolution = resolution or 1
+  left, top = math.floor(left * resolution), math.floor(top * resolution)
+  return left, top, math.ceil(right * resolution) - left, math.ceil(bottom * resolution) - top
+end
+
+local function fitsOutput(width, height)
+  return width <= MAX_SIDE and height <= MAX_SIDE and width * height <= MAX_PIXELS
 end
 
 local function sameCorners(first, second)
@@ -26,7 +38,7 @@ local function validCorners(corners)
     if cross <= 0.000001 then return false end
   end
   local _, _, width, height = bounds(corners)
-  return width <= MAX_SIDE and height <= MAX_SIDE and width * height <= MAX_PIXELS
+  return fitsOutput(width, height)
 end
 
 -- Map the unit square to the four corners, then solve that projection in reverse.
@@ -50,14 +62,16 @@ local function inverseProjection(corners)
   end
 end
 
-local function pixelSampler(source, project, rotated, smooth)
+local function pixelSampler(source, project, rotated, smooth, resolution)
   local width, height = source.width, source.height
   local function at(x, y)
     local u, v = project(x, y)
     if u then return source:getPixel(math.floor(u * width), math.floor(v * height)) end
   end
-  if not rotated then
-    return function(x, y) return at(x + 0.5, y + 0.5) end
+  if resolution > 1 or not rotated then
+    -- Sample the original texture at the output grid's pixel centers.
+    -- A denser grid resolves the rotated footprint of each source pixel.
+    return function(x, y) return at((x + 0.5) / resolution, (y + 0.5) / resolution) end
   end
 
   local color = app.pixelColor
@@ -120,8 +134,8 @@ local function pixelSampler(source, project, rotated, smooth)
   end
 end
 
-local function warp(source, corners, sample)
-  local left, top, width, height = bounds(corners)
+local function warp(source, corners, sample, resolution)
+  local left, top, width, height = bounds(corners, resolution)
   local spec = source.spec
   spec.width, spec.height = width, height
   local result = Image(spec)
@@ -133,10 +147,20 @@ local function warp(source, corners, sample)
   return result, Point(left, top)
 end
 
-local function previewColors(sprite, source)
+local function paletteForCel(sprite, cel)
+  local palettes = sprite.palettes
+  local palette = palettes[1]
+  for i = 2, #palettes do
+    local candidate = palettes[i]
+    if candidate.frame.frameNumber > cel.frameNumber then break end
+    palette = candidate
+  end
+  return palette
+end
+
+local function previewColors(source, palette)
   local color = app.pixelColor
   if source.colorMode == ColorMode.INDEXED then
-    local palette = sprite.palettes[1]
     local colors = {}
     local transparent = source.spec.transparentColor
     for i = 0, #palette - 1 do
@@ -164,7 +188,8 @@ local function showTransform(sprite, cel)
     { x = x, y = y + source.height },
   }
   local corners, project = original, inverseProjection(original)
-  local toRgb = previewColors(sprite, source)
+  local palette = source.colorMode == ColorMode.INDEXED and paletteForCel(sprite, cel)
+  local toRgb = previewColors(source, palette)
   local initialScale = math.min(16, 300 / source.width, 190 / source.height)
   local scale = initialScale
   local originX = WIDTH / 2 - (x + source.width / 2) * scale
@@ -173,6 +198,7 @@ local function showTransform(sprite, cel)
   local rotated = false
   local canSmooth = source.colorMode ~= ColorMode.INDEXED
   local smoothRotation = false
+  local resolution = 1
   local dialog = Dialog{ title = "Free Transform", resizeable = false }
 
   local function paint(event)
@@ -185,18 +211,19 @@ local function showTransform(sprite, cel)
       end
     end
 
-    local left, top, width, height = bounds(corners)
-    local startX = math.max(0, math.floor(left * scale + originX))
-    local startY = math.max(0, math.floor(top * scale + originY))
-    local endX = math.min(WIDTH, math.ceil((left + width) * scale + originX))
-    local endY = math.min(HEIGHT, math.ceil((top + height) * scale + originY))
+    local left, top, width, height = bounds(corners, resolution)
+    local rasterScale = scale / resolution
+    local startX = math.max(0, math.floor(left * rasterScale + originX))
+    local startY = math.max(0, math.floor(top * rasterScale + originY))
+    local endX = math.min(WIDTH, math.ceil((left + width) * rasterScale + originX))
+    local endY = math.min(HEIGHT, math.ceil((top + height) * rasterScale + originY))
     if endX > startX and endY > startY then
       local preview = Image(endX - startX, endY - startY, ColorMode.RGB)
-      local sample = pixelSampler(source, project, rotated, smoothRotation)
+      local sample = pixelSampler(source, project, rotated, smoothRotation, resolution)
       local rows = {}
       for pixel in preview:pixels() do
-        local destX = math.floor((startX + pixel.x + 0.5 - originX) / scale)
-        local destY = math.floor((startY + pixel.y + 0.5 - originY) / scale)
+        local destX = math.floor((startX + pixel.x + 0.5 - originX) / rasterScale)
+        local destY = math.floor((startY + pixel.y + 0.5 - originY) / rasterScale)
         local row = rows[destY]
         if not row then
           row = {}
@@ -232,10 +259,22 @@ local function showTransform(sprite, cel)
     end
   end
 
+  local function updateOutput()
+    local _, _, width, height = bounds(corners, resolution)
+    local fits = fitsOutput(width, height)
+    dialog:modify{
+      id = "apply",
+      text = resolution == 1 and "Apply" or "Render",
+      enabled = fits and (resolution > 1 or not sameCorners(original, corners)),
+    }
+    dialog:modify{ id = "outputSize", text = fits and (width .. " x " .. height .. " px") or "Output too large" }
+    if canSmooth then dialog:modify{ id = "smooth", enabled = resolution == 1 } end
+    dialog:repaint()
+  end
+
   local function replaceCorners(nextCorners)
     corners, project = nextCorners, inverseProjection(nextCorners)
-    dialog:modify{ id = "apply", enabled = not sameCorners(original, corners) }
-    dialog:repaint()
+    updateOutput()
   end
 
   local function startDrag(event)
@@ -332,6 +371,17 @@ local function showTransform(sprite, cel)
     end,
     onwheel = zoom,
   }
+  dialog:combobox{
+    id = "output",
+    label = "Output",
+    options = OUTPUT_OPTIONS,
+    option = OUTPUT_OPTIONS[1],
+    onchange = function()
+      resolution = OUTPUT_SCALES[dialog.data.output]
+      updateOutput()
+    end,
+  }
+  dialog:label{ id = "outputSize", text = source.width .. " x " .. source.height .. " px" }
   if canSmooth then
     dialog:check{ id = "smooth", text = "Smooth rotation", selected = false, onclick = function()
       smoothRotation = dialog.data.smooth
@@ -354,11 +404,24 @@ local function showTransform(sprite, cel)
   dialog:show{ wait = true }
 
   if accepted then
-    local result, newPosition = warp(source, corners, pixelSampler(source, project, rotated, smoothRotation))
-    app.transaction("Free Transform", function()
-      cel.image = result
-      cel.position = newPosition
-    end)
+    local sample = pixelSampler(source, project, rotated, smoothRotation, resolution)
+    local result, newPosition = warp(source, corners, sample, resolution)
+    if resolution == 1 then
+      app.transaction("Free Transform", function()
+        cel.image = result
+        cel.position = newPosition
+      end)
+    else
+      local output = Sprite(result.spec)
+      local layer = output.layers[1]
+      app.transaction("Render Free Transform", function()
+        if palette then output:setPalette(palette) end
+        layer.name = cel.layer.name
+        layer.opacity = cel.layer.opacity
+        output:newCel(layer, 1, result, Point(0, 0)).opacity = cel.opacity
+      end)
+      app.sprite = output
+    end
     app.refresh()
   end
 end

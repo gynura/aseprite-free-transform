@@ -32,7 +32,13 @@ Free Transform affects the entire active cel on the current frame and ignores th
 
 ## Rotate pixel art
 
-Hold **Shift** and drag to rotate. The angle snaps near quarter turns. By default, rotation uses pixel coverage to choose colors and opacity values from the original cel, so edges stay hard and indexed cels retain their palette indices. Enable **Smooth rotation** on an RGB or grayscale cel if you want blended edges.
+1. Hold **Shift** and drag to rotate.
+2. Set **Output** to **New sprite (4x)** and check the preview. Use **8x** for finer detail or **2x** for a smaller file.
+3. Click **Render** to open the result in a new tab. The new sprite contains the transformed cel only, with a transparent canvas fitted to its bounds. The source sprite stays editable at its original resolution.
+
+Higher-resolution output renders the original cel like a nearest-filtered texture. Each original pixel covers multiple output pixels, so the shape of the rotated pixel has room to show. The preview uses the same output grid.
+
+Choose **Current cel (1x)** to apply directly to the original cel. On that grid, details can still shift at arbitrary angles. Angles snap near quarter turns. **Smooth rotation** blends edges for RGB and grayscale cels when applying at 1x.
 
 ## Set a keyboard shortcut
 
